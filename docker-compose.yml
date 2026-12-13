@@ -1,0 +1,14 @@
+# Local MongoDB for development. `docker compose up -d` then use
+# MONGODB_URI=mongodb://127.0.0.1:27017/upi_fraud in server/.env
+services:
+  mongo:
+    image: mongo:7
+    container_name: upi-fraud-mongo
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:27017:27017'
+    volumes:
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:
