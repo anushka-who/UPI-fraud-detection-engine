@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-12-13T14:49:27.496Z",
+  "parameters": {
+    "txns": 20000,
+    "fraudRate": 0.03,
+    "seed": 42,
+    "tps": 0.3,
+    "start": "2026-03-02T04:00:00Z"
+  },
+  "simulatorStats": {
+    "emitted": 20000,
+    "fraudEmitted": 603,
+    "throttled": 1881,
+    "errors": 0,
+    "lastError": null,
+    "byScenario": {
+      "account_takeover": 23,
+      "mule_fan_in": 245,
+      "impossible_travel": 30,
+      "rapid_burst": 155,
+      "collect_scam": 86,
+      "smurfing": 64
+    }
+  },
+  "runtimeSeconds": 124.3,
+  "totalEvaluated": 20000,
+  "confusionMatrix": {
+    "tp": 478,
+    "fp": 76,
+    "fn": 125,
+    "tn": 19321
+  },
+  "precision": 0.8628,
+  "recall": 0.7927,
+  "falsePositiveRate": 0.0039,
+  "f1": 0.8263,
+  "accuracy": 0.99,
+  "perScenario": [
+    {
+      "scenario": "account_takeover",
+      "total": 23,
+      "detected": 17,
+      "blocked": 17,
+      "detectionRate": 0.7391
+    },
+    {
+      "scenario": "collect_scam",
+      "total": 86,
+      "detected": 81,
+      "blocked": 53,
+      "detectionRate": 0.9419
+    },
+    {
+      "scenario": "impossible_travel",
+      "total": 30,
+      "detected": 26,
+      "blocked": 24,
+      "detectionRate": 0.8667
+    },
+    {
+      "scenario": "mule_fan_in",
+      "total": 245,
+      "detected": 212,
+      "blocked": 65,
+      "detectionRate": 0.8653
+    },
+    {
+      "scenario": "rapid_burst",
+      "total": 155,
+      "detected": 93,
+      "blocked": 26,
+      "detectionRate": 0.6
+    },
+    {
+      "scenario": "smurfing",
+      "total": 64,
+      "detected": 49,
+      "blocked": 6,
+      "detectionRate": 0.7656
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-13T14:47:16.830Z",
+  "historicalTransactions": 100000,
+  "samples": 1000,
+  "latencyMs": {
+    "mean": 3.49,
+    "p50": 3.12,
+    "p95": 5.9,
+    "p99": 9.36,
+    "max": 24.46
+  },
+  "indexUse": {
+    "payer window (payerUpi,timestamp)": true,
+    "payee window (payeeUpi,timestamp)": true,
+    "paid-payee exists (payerUpi,timestamp)": true
+  },
+  "target": "well under 50 ms"
+}

@@ -1,32 +1,55 @@
-import { useEffect, useState } from 'react';
-import axios from 'axios';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import Layout from './components/Layout.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import LiveFeed from './pages/LiveFeed.jsx';
+import Alerts from './pages/Alerts.jsx';
+import AlertDetail from './pages/AlertDetail.jsx';
+import TransactionPage from './pages/TransactionPage.jsx';
+import AccountDetail from './pages/AccountDetail.jsx';
+import Rules from './pages/Rules.jsx';
+import Simulator from './pages/Simulator.jsx';
+import Evaluation from './pages/Evaluation.jsx';
 
-// Phase 0 placeholder: proves the client can reach the API through the Vite proxy.
+const ADMIN = ['admin'];
+
 export default function App() {
-  const [health, setHealth] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    axios
-      .get(`${import.meta.env.VITE_API_BASE_URL || ''}/api/health`)
-      .then((res) => setHealth(res.data))
-      .catch((err) => setError(err.message));
-  }, []);
-
   return (
-    <main className="mx-auto max-w-xl p-8">
-      <h1 className="text-2xl font-semibold">UPI Fraud Detection Engine</h1>
-      <p className="mt-1 text-sm text-slate-500">Synthetic data only. Phase 0 scaffold.</p>
-      <div className="mt-6 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-sm font-medium text-slate-500">API health</h2>
-        {error && <p className="mt-2 text-red-600">Cannot reach API: {error}</p>}
-        {!error && !health && <p className="mt-2">Checking...</p>}
-        {health && (
-          <p className="mt-2" data-testid="health">
-            API: {health.status} · Database: {health.db}
-          </p>
-        )}
-      </div>
-    </main>
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route
+        element={
+          <ProtectedRoute>
+            <Layout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<Dashboard />} />
+        <Route path="live" element={<LiveFeed />} />
+        <Route path="alerts" element={<Alerts />} />
+        <Route path="alerts/:id" element={<AlertDetail />} />
+        <Route path="transactions/:txnId" element={<TransactionPage />} />
+        <Route path="accounts/:upiId" element={<AccountDetail />} />
+        <Route path="evaluation" element={<Evaluation />} />
+        <Route
+          path="rules"
+          element={
+            <ProtectedRoute roles={ADMIN}>
+              <Rules />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="simulator"
+          element={
+            <ProtectedRoute roles={ADMIN}>
+              <Simulator />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

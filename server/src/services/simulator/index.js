@@ -6,7 +6,8 @@ import { makeNormalTxn, createCooldown, hourWeight } from './normal.js';
 import { buildScenario, SCENARIO_NAMES } from './scenarios.js';
 import { HttpError } from '../../middleware/error.js';
 
-const DEFAULT_CONFIG = { fraudRate: 0.03, txnsPerSecond: 2 };
+const DEFAULT_CONFIG = { fraudRate: 0.03, txnsPerSecond: 0.3 };
+const ATTACK_LOCK_MS = 60 * 60_000; // the longest rule window (fan-in / structuring)
 
 /**
  * Drives synthetic traffic through the same processTransaction() as the public API.
@@ -36,7 +37,14 @@ export class Simulator {
   }
 
   resetStats() {
-    this.stats = { emitted: 0, fraudEmitted: 0, errors: 0, lastError: null, byScenario: {} };
+    this.stats = {
+      emitted: 0,
+      fraudEmitted: 0,
+      throttled: 0,
+      errors: 0,
+      lastError: null,
+      byScenario: {},
+    };
     this.startedAt = null;
   }
 
@@ -92,7 +100,9 @@ export class Simulator {
       if (this.config.fraudRate > 0 && behind) {
         this.runScenario(this.rng.pick(SCENARIO_NAMES));
       } else {
-        await this.emit(makeNormalTxn(this.pools, this.rng, this.cooldown));
+        const txn = makeNormalTxn(this.pools, this.rng, this.cooldown);
+        if (txn) await this.emit(txn);
+        else this.stats.throttled += 1;
       }
     } catch (err) {
       this.recordError(err);
@@ -103,6 +113,7 @@ export class Simulator {
   /** Schedule all events of one scenario. Returns how many txns were queued. */
   runScenario(name) {
     const events = buildScenario(name, this.pools, this.rng, Date.now());
+    this.markUnderAttack(events, Date.now());
     for (const ev of events) {
       // Count fraud at scheduling time so the ratio steering sees the whole burst at once.
       this.stats.emitted += 1;
@@ -117,6 +128,65 @@ export class Simulator {
       this.pending.add(t);
     }
     return events.length;
+  }
+
+  /**
+   * Keep ordinary traffic away from accounts that are mid-attack. Otherwise the genuine owner's
+   * normal payment, landing minutes after a fraud burst on the same account, would be scored
+   * against the burst and ground-truth-labelled "normal", polluting the evaluation.
+   */
+  markUnderAttack(events, nowMs) {
+    for (const payer of new Set(events.map((e) => e.input.payerUpi))) {
+      this.cooldown.lock(payer, nowMs + ATTACK_LOCK_MS);
+    }
+  }
+
+  /**
+   * Deterministic, accelerated run on a virtual clock: no timers, no real-time delays. Every
+   * txn carries an explicit timestamp, so the scoring windows behave exactly as they would
+   * over the equivalent real time. Used by `npm run evaluate` and `npm run benchmark`.
+   */
+  async runVirtual(count, { startMs }) {
+    await this.ensurePools();
+    let t = startMs;
+    let done = 0;
+    while (done < count) {
+      const weight = hourWeight(istHour(new Date(t)));
+      t += -Math.log(1 - this.rng.next()) * (1000 / (this.config.txnsPerSecond * weight));
+      const { emitted, fraudEmitted } = this.stats;
+      const behind = emitted > 0 && fraudEmitted / emitted < this.config.fraudRate;
+      let batch;
+      if (this.config.fraudRate > 0 && behind) {
+        const name = this.rng.pick(SCENARIO_NAMES);
+        const events = buildScenario(name, this.pools, this.rng, t);
+        this.markUnderAttack(events, t);
+        batch = events.map((ev) => ({
+          ...ev.input,
+          timestamp: ev.input.timestamp ?? new Date(t + ev.delayMs),
+        }));
+        t = Math.max(t, ...batch.map((b) => b.timestamp.getTime()));
+        for (const input of batch) {
+          this.stats.emitted += 1;
+          if (input.isFraudGroundTruth) {
+            this.stats.fraudEmitted += 1;
+            this.stats.byScenario[name] = (this.stats.byScenario[name] ?? 0) + 1;
+          }
+        }
+      } else {
+        const txn = makeNormalTxn(this.pools, this.rng, this.cooldown, t);
+        if (!txn) {
+          this.stats.throttled += 1;
+          continue; // everyone is at their pacing cap; let virtual time move on
+        }
+        batch = [{ ...txn, timestamp: new Date(t) }];
+        this.stats.emitted += 1;
+      }
+      for (const input of batch) {
+        await this.submitSafe(input);
+        done += 1;
+      }
+    }
+    return { endMs: t, ...this.status().stats };
   }
 
   /** Manual injection from the admin UI. Works whether or not the loop is running. */

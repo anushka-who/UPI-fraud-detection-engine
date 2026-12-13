@@ -108,3 +108,38 @@ describe('simulator control', () => {
     }
   });
 });
+
+describe('normal traffic pacing', () => {
+  it('never lets ordinary traffic reach the velocity or fan-out thresholds', async () => {
+    // Regression: unpaced "normal" payers tripped velocity_payer / fan_out thousands of times,
+    // which made the evaluation report a ~70% false-positive rate.
+    await Transaction.deleteMany({});
+    const sim = newSim(11);
+    sim.setConfig({ fraudRate: 0 });
+    const startMs = Date.parse('2026-03-02T06:00:00Z'); // IST daytime
+    await sim.runVirtual(600, { startMs });
+    const rows = await Transaction.find({ isFraudGroundTruth: false })
+      .select('payerUpi timestamp')
+      .lean();
+    const byPayer = new Map();
+    for (const r of rows) {
+      byPayer.set(r.payerUpi, [...(byPayer.get(r.payerUpi) ?? []), r.timestamp.getTime()]);
+    }
+    for (const times of byPayer.values()) {
+      times.sort((a, b) => a - b);
+      times.forEach((t, i) => {
+        const inWindow = times.filter((x) => x >= t && x < t + 30 * 60_000).length;
+        expect(inWindow).toBeLessThanOrEqual(4);
+        expect(i).toBeGreaterThanOrEqual(0);
+      });
+    }
+  });
+
+  it('keeps ordinary traffic off an account that is mid-attack', () => {
+    const sim = newSim(3);
+    const now = Date.now();
+    sim.markUnderAttack([{ input: { payerUpi: 'victim@okaxis' } }], now);
+    expect(sim.cooldown.ok('victim@okaxis', now + 30 * 60_000)).toBe(false);
+    expect(sim.cooldown.ok('victim@okaxis', now + 61 * 60_000)).toBe(true);
+  });
+});

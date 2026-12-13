@@ -37,27 +37,42 @@ function contactsOf(pools, rng, payer) {
 }
 
 /**
- * Per-payer recent activity. Real customers do not make dozens of payments in ten minutes, so
- * the generator skips accounts that already paid 3+ times recently; otherwise ordinary traffic
- * would trip velocity rules and drown the fraud signal.
+ * Per-payer pacing for ordinary customers. A real person does not make dozens of payments in
+ * half an hour, so each account may make at most `maxRecent` payments per window. With the
+ * defaults (4 per 30 min) normal traffic can never reach the velocity rule (> 5 in 10 min) or
+ * the fan-out rule (> 5 payees in 30 min). That also caps how fast a ~200-account population
+ * can produce normal traffic (about 0.35 txn/s); asking for more is throttled, not allowed to
+ * break the cap, because rule-tripping 'normal' traffic would make the evaluation meaningless.
+ *
+ * `lock()` keeps accounts that are mid-attack out of normal traffic until the longest rule
+ * window has passed.
  */
-export function createCooldown(windowMs = 10 * 60_000, maxRecent = 3) {
+export function createCooldown({ windowMs = 30 * 60_000, maxRecent = 4 } = {}) {
   const seen = new Map();
+  const locked = new Map();
   const count = (upi, now) => {
     const arr = (seen.get(upi) ?? []).filter((t) => now - t < windowMs);
     seen.set(upi, arr);
     return arr.length;
   };
   return {
-    ok: (upi, now) => count(upi, now) < maxRecent,
-    record: (upi, now) => seen.get(upi)?.push(now) ?? seen.set(upi, [now]),
+    ok: (upi, now) => (locked.get(upi) ?? 0) <= now && count(upi, now) < maxRecent,
+    record: (upi, now) => {
+      if (!seen.has(upi)) seen.set(upi, []);
+      seen.get(upi).push(now);
+    },
+    lock: (upi, untilMs) => locked.set(upi, Math.max(locked.get(upi) ?? 0, untilMs)),
   };
 }
 
+/** Returns null when every account is at its pacing cap, so the caller skips this tick. */
 export function makeNormalTxn(pools, rng, cooldown, now = Date.now()) {
-  let payer = rng.pick(pools.personal);
-  for (let i = 0; i < 12 && !cooldown.ok(payer.upiId, now); i += 1)
-    payer = rng.pick(pools.personal);
+  let payer = null;
+  for (let i = 0; i < 40 && !payer; i += 1) {
+    const candidate = rng.pick(pools.personal);
+    if (cooldown.ok(candidate.upiId, now)) payer = candidate;
+  }
+  if (!payer) return null;
   cooldown.record(payer.upiId, now);
 
   const contacts = contactsOf(pools, rng, payer);
@@ -70,9 +85,9 @@ export function makeNormalTxn(pools, rng, cooldown, now = Date.now()) {
     fraudScenario: null,
   };
 
-  // ~1% are legitimate but unusual big purchases (laptop, rent deposit). They are what makes
+  // ~0.5% are legitimate but unusual big purchases (laptop, rent deposit). They are what makes
   // false positives possible, which keeps the evaluation honest.
-  if (rng.chance(0.01)) {
+  if (rng.chance(0.005)) {
     return {
       ...base,
       payeeUpi: rng.pick(pools.merchants).upiId,

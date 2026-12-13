@@ -16,7 +16,9 @@
     "test": "npm run test -w server && npm run test -w client",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "evaluate": "npm run evaluate -w server --",
+    "benchmark": "npm run benchmark -w server --"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
